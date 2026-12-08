@@ -27,7 +27,7 @@
       height: 100vh;
       overflow: hidden;
       display: grid;
-      grid-template-rows: 56px 1fr 185px;
+      grid-template-rows: auto 1fr 185px;
       grid-template-columns: 1fr 390px;
       grid-template-areas:
         "header header"
@@ -43,16 +43,17 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 18px;
-      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 16px;
+      gap: 8px 12px;
     }
 
-    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .brand-icon { font-size: 22px; color: var(--cyan); }
-    .brand h1 { font-size: 14px; letter-spacing: 1.4px; color: var(--cyan); white-space: nowrap; }
-    .brand small { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 340px; }
+    .brand-icon { font-size: 20px; color: var(--cyan); flex-shrink: 0; }
+    .brand h1 { font-size: 13px; letter-spacing: 1px; color: var(--cyan); }
+    .brand small { display: block; font-size: 11px; color: var(--muted); }
 
-    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+    .header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
     .pill {
       font-size: 11px;
@@ -307,7 +308,7 @@
     </div>
 
     <div class="header-actions">
-      <span id="engineBadge" class="pill ok">WEB ENGINE: READY (TILT THRESHOLD)</span>
+      <span id="engineBadge" class="pill ok">WEB ENGINE: READY</span>
       <span id="espBadge" class="pill err">ESP32: DISCONNECTED</span>
       <input id="pilotInput" type="text" value="Yudish" placeholder="Pilot name" />
       <button id="btnStart" class="btn-start" onclick="startFlight()">Start Flight</button>
