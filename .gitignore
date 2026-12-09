@@ -1,0 +1,22 @@
+# Build & compiled outputs
+target/
+out/
+*.class
+*.jar
+*.log
+
+# Runtime persisted data
+data/
+
+# Eclipse / IDE metadata
+.project
+.classpath
+.settings/
+.metadata/
+*.iml
+.idea/
+.vscode/
+
+# OS files
+Thumbs.db
+.DS_Store
