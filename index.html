@@ -3,14 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ESP32 Tilt 3D Flight Simulator — Landing Predictor</title>
+  <title>Aviation Control Dashboard — ESP32 Tilt &amp; Landing Safety</title>
   <style>
     :root {
       --bg: #070b14;
-      --panel: rgba(11, 18, 32, 0.90);
-      --border: rgba(0, 200, 255, 0.30);
+      --rail: #09101f;
+      --panel: rgba(11, 18, 32, 0.94);
+      --card-inner: rgba(15, 23, 42, 0.90);
+      --border: rgba(0, 200, 255, 0.28);
       --cyan: #00c8ff;
-      --blue: #2563eb;
+      --blue: #0284c7;
       --green: #22c55e;
       --amber: #f59e0b;
       --red: #ef4444;
@@ -24,18 +26,16 @@
       font-family: "Segoe UI", Consolas, monospace;
       background: var(--bg);
       color: var(--text);
-      height: 100vh;
-      overflow: hidden;
+      min-height: 100vh;
       display: grid;
-      grid-template-rows: auto 1fr 185px;
-      grid-template-columns: 1fr 390px;
+      grid-template-rows: auto 1fr;
+      grid-template-columns: 205px 1fr;
       grid-template-areas:
         "header header"
-        "viewport sidebar"
-        "history sidebar";
+        "rail main";
     }
 
-    /* ── Header ─────────────────────────────────────────────── */
+    /* ── Top Header ─────────────────────────────────────────── */
     header {
       grid-area: header;
       background: #0a1120;
@@ -44,463 +44,589 @@
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
-      padding: 8px 16px;
-      gap: 8px 12px;
+      padding: 10px 18px;
+      gap: 10px 14px;
     }
 
-    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 340px; }
-    .brand-icon { font-size: 20px; color: var(--cyan); flex-shrink: 0; }
-    .brand h1 { font-size: 13px; letter-spacing: 1px; color: var(--cyan); }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-icon { font-size: 20px; color: var(--cyan); }
+    .brand h1 { font-size: 15px; letter-spacing: 1px; color: var(--cyan); }
     .brand small { display: block; font-size: 11px; color: var(--muted); }
 
-    .header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .header-pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
     .pill {
       font-size: 11px;
-      padding: 4px 10px;
+      font-weight: 600;
+      padding: 4px 12px;
       border-radius: 999px;
       border: 1px solid var(--border);
-      background: rgba(0, 200, 255, 0.08);
+      background: rgba(0, 200, 255, 0.10);
       color: var(--cyan);
       white-space: nowrap;
     }
-    .pill.ok { border-color: rgba(34, 197, 94, 0.4); color: var(--green); background: rgba(34, 197, 94, 0.1); }
-    .pill.warn { border-color: rgba(245, 158, 11, 0.5); color: var(--amber); background: rgba(245, 158, 11, 0.12); }
-    .pill.err { border-color: rgba(239, 68, 68, 0.45); color: var(--red); background: rgba(239, 68, 68, 0.12); }
+    .pill.ok { border-color: rgba(34, 197, 94, 0.45); color: var(--green); background: rgba(34, 197, 94, 0.14); }
+    .pill.warn { border-color: rgba(245, 158, 11, 0.50); color: var(--amber); background: rgba(245, 158, 11, 0.14); }
+    .pill.err { border-color: rgba(239, 68, 68, 0.45); color: var(--red); background: rgba(239, 68, 68, 0.14); }
 
-    input[type="text"] {
-      background: #0f172a;
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 6px 10px;
-      border-radius: 6px;
-      font-size: 12px;
-      width: 110px;
+    /* ── Left Navigation Rail ───────────────────────────────── */
+    nav.rail {
+      grid-area: rail;
+      background: var(--rail);
+      border-right: 1px solid rgba(0, 200, 255, 0.22);
+      padding: 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
 
-    button {
-      border: 0;
-      border-radius: 6px;
-      padding: 7px 11px;
-      font-size: 12px;
+    .nav-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      color: #cbd5e1;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .nav-btn:hover { background: rgba(0, 200, 255, 0.08); }
+    .nav-btn.active {
+      background: #0284c7;
       color: #fff;
-      background: var(--blue);
-      transition: opacity 0.15s, transform 0.1s;
-      white-space: nowrap;
-    }
-    button:hover { opacity: 0.92; }
-    button:active { transform: scale(0.98); }
-    button:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn-start { background: #059669; }
-    .btn-stop { background: #dc2626; }
-    .btn-warn { background: #d97706; }
-    .btn-cyan { background: #0284c7; }
-
-    /* ── 3D Viewport ────────────────────────────────────────── */
-    #viewport {
-      grid-area: viewport;
-      position: relative;
-      background: #000;
-      overflow: hidden;
+      border-color: rgba(0, 200, 255, 0.45);
     }
 
-    #simCanvas { width: 100%; height: 100%; display: block; }
-
-    .hud-chip {
-      position: absolute;
-      background: rgba(7, 11, 20, 0.78);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 12px;
-      font-family: Consolas, monospace;
-      font-size: 12px;
-      backdrop-filter: blur(4px);
-      pointer-events: none;
+    .rail-spacer { flex: 1; }
+    .rail-tip {
+      font-size: 11px;
+      color: #64748b;
+      line-height: 1.45;
+      padding: 4px 6px;
     }
 
-    #hudTopLeft { top: 12px; left: 12px; min-width: 215px; }
-    #hudTopCenter {
-      top: 12px;
-      left: 50%;
-      transform: translateX(-50%);
-      min-width: 320px;
-      text-align: center;
-    }
-    #hudTopRight { top: 12px; right: 12px; text-align: right; min-width: 185px; }
-    #hudBottomLeft { bottom: 12px; left: 12px; font-size: 11px; color: var(--muted); }
-
-    @keyframes pulseAlert {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
-      50% { box-shadow: 0 0 22px 4px rgba(239, 68, 68, 0.65); }
-    }
-
-    #unsafeAlertBanner {
-      position: absolute;
-      bottom: 52px;
-      left: 50%;
-      transform: translateX(-50%);
-      display: none;
-      background: rgba(153, 27, 27, 0.92);
-      border: 2px solid #f87171;
-      color: #fee2e2;
-      padding: 9px 18px;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: 13px;
-      letter-spacing: 0.6px;
-      pointer-events: none;
-      animation: pulseAlert 1s infinite;
-      max-width: 90%;
-      text-align: center;
-    }
-
-    #eventBanner {
-      position: absolute;
-      inset: 0;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      pointer-events: none;
-      font-size: 26px;
-      font-weight: 800;
-      letter-spacing: 2px;
-      text-shadow: 0 2px 14px #000;
-      text-align: center;
-      padding: 20px;
-    }
-
-    /* ── Right Telemetry Sidebar ────────────────────────────── */
-    aside {
-      grid-area: sidebar;
-      background: #0a1120;
-      border-left: 1px solid var(--border);
-      padding: 10px;
+    /* ── Main Content Area ──────────────────────────────────── */
+    main {
+      grid-area: main;
+      padding: 16px;
       overflow-y: auto;
+      background: var(--bg);
+    }
+
+    .tab-pane { display: none; flex-direction: column; gap: 14px; max-width: 1100px; }
+    .tab-pane.active { display: flex; }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid rgba(0, 200, 255, 0.26);
+      border-radius: 10px;
+      padding: 14px 16px;
       display: flex;
       flex-direction: column;
       gap: 10px;
     }
 
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-    }
-
-    .card h2 {
-      font-size: 11px;
-      letter-spacing: 1px;
-      color: var(--cyan);
-      margin-bottom: 7px;
-      text-transform: uppercase;
+    .card-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
     }
 
-    .metrics-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 7px;
+    .section-title {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.9px;
+      color: var(--cyan);
+      text-transform: uppercase;
     }
 
-    .metric {
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid rgba(148, 163, 184, 0.14);
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    label.muted { font-size: 12px; color: var(--muted); }
+
+    input[type="text"] {
+      background: #0f172a;
+      border: 1px solid rgba(0, 200, 255, 0.4);
+      color: #f8fafc;
+      padding: 7px 10px;
       border-radius: 6px;
-      padding: 6px 8px;
+      font-size: 13px;
+      width: 145px;
     }
 
-    .metric .lbl { font-size: 10px; color: var(--muted); display: block; }
-    .metric .val { font-size: 14px; font-weight: 700; color: #fff; font-family: Consolas, monospace; }
-    .metric .val.cyan { color: var(--cyan); }
-    .metric .val.red { color: var(--red); }
-    .metric .val.green { color: var(--green); }
-    .metric .val.amber { color: var(--amber); }
+    button.btn {
+      border: 0;
+      border-radius: 6px;
+      padding: 8px 13px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+      background: var(--blue);
+      transition: opacity 0.15s, transform 0.08s;
+      white-space: nowrap;
+    }
+    button.btn:hover { opacity: 0.92; }
+    button.btn:active { transform: scale(0.98); }
+    button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-green { background: #059669; }
+    .btn-red { background: #dc2626; }
+    .btn-cyan { background: #0284c7; }
+    .btn-amber { background: #d97706; }
+    .btn-dark { background: #132038; border: 1px solid rgba(0, 200, 255, 0.35) !important; color: #e2e8f0 !important; }
+    .btn-dark.active-gesture { background: #0284c7; border-color: var(--cyan) !important; color: #fff !important; }
+
+    /* ── Landing Prediction Box ─────────────────────────────── */
+    .safe-box {
+      background: rgba(15, 23, 42, 0.92);
+      border-left: 4px solid var(--green);
+      border-radius: 6px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .safe-box.caution { border-left-color: var(--amber); background: rgba(120, 53, 15, 0.24); }
+    .safe-box.unsafe { border-left-color: var(--red); background: rgba(127, 29, 29, 0.28); }
+    .safe-box strong { font-size: 13px; color: #fff; }
+    .safe-box span { font-size: 12px; color: #cbd5e1; }
 
     .kv-row {
       display: flex;
       justify-content: space-between;
-      font-size: 11px;
-      padding: 3px 0;
-      border-bottom: 1px dashed rgba(148, 163, 184, 0.12);
-    }
-    .kv-row span:first-child { color: var(--muted); }
-    .kv-row span:last-child { font-family: Consolas, monospace; color: #f8fafc; }
-
-    .safe-box {
-      background: rgba(15, 23, 42, 0.9);
-      border-left: 3px solid var(--green);
-      padding: 7px 9px;
-      border-radius: 6px;
-      font-size: 11px;
-      margin-bottom: 7px;
-    }
-    .safe-box.caution { border-left-color: var(--amber); }
-    .safe-box.unsafe { border-left-color: var(--red); background: rgba(127, 29, 29, 0.25); }
-
-    /* Tilt Gesture Pad */
-    .gesture-pad {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
-      margin-top: 6px;
-    }
-    .gesture-btn {
-      background: #132038;
-      border: 1px solid var(--border);
-      padding: 6px 4px;
-      font-size: 11px;
-      border-radius: 6px;
-      color: #cbd5e1;
-    }
-    .gesture-btn.active {
-      background: #0284c7;
-      color: #fff;
-      border-color: var(--cyan);
-    }
-
-    .crash-list {
-      max-height: 95px;
-      overflow-y: auto;
-      font-size: 11px;
-      font-family: Consolas, monospace;
-      color: #fca5a5;
-    }
-    .crash-item { padding: 4px 0; border-bottom: 1px solid rgba(239, 68, 68, 0.18); }
-
-    /* ── Bottom Flight Records Table ────────────────────────── */
-    #historySection {
-      grid-area: history;
-      background: #090f1d;
-      border-top: 1px solid var(--border);
-      padding: 8px 14px;
-      overflow-y: auto;
-    }
-
-    .history-header {
-      display: flex;
-      justify-content: space-between;
       align-items: center;
-      margin-bottom: 6px;
+      gap: 12px;
+      padding: 4px 0;
+      border-bottom: 1px dashed rgba(148, 163, 184, 0.12);
+      font-size: 12px;
     }
-    .history-header h2 { font-size: 12px; color: var(--cyan); letter-spacing: 1px; }
+    .kv-row .k { color: var(--muted); }
+    .kv-row .v { font-family: Consolas, monospace; color: #f8fafc; text-align: right; }
 
-    table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: Consolas, monospace; }
-    th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.14); }
-    th { color: var(--cyan); font-weight: 600; background: rgba(15, 23, 42, 0.7); position: sticky; top: 0; }
+    /* ── Metrics Grid ───────────────────────────────────────── */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .metric-box {
+      background: var(--card-inner);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .metric-box .lbl {
+      display: block;
+      font-size: 10.5px;
+      color: var(--muted);
+      letter-spacing: 0.4px;
+      margin-bottom: 4px;
+    }
+    .metric-box .val {
+      font-family: Consolas, monospace;
+      font-size: 19px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    .val.cyan { color: var(--cyan); }
+    .val.green { color: var(--green); }
+
+    /* ── Consoles & Wiring ──────────────────────────────────── */
+    .console-box {
+      background: #050a14;
+      border: 1px solid rgba(0, 200, 255, 0.22);
+      border-radius: 6px;
+      padding: 10px;
+      height: 160px;
+      overflow-y: auto;
+      font-family: Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: #38bdf8;
+    }
+    .console-box.crash-log { color: #fca5a5; }
+    .wiring-list {
+      list-style: none;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .guide-steps {
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.65;
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+      padding-top: 10px;
+    }
+
+    /* ── Tilt Sliders & Activation Bars ─────────────────────── */
+    .slider-row {
+      display: grid;
+      grid-template-columns: 270px 1fr 70px;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--cyan); cursor: pointer; }
+
+    .prob-row {
+      display: grid;
+      grid-template-columns: 290px 1fr 65px;
+      align-items: center;
+      gap: 12px;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+    }
+    .bar-track {
+      height: 11px;
+      background: #0f172a;
+      border: 1px solid rgba(0, 200, 255, 0.25);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #0284c7, #00c8ff);
+      transition: width 0.12s ease;
+    }
+
+    /* ── Flight Records Table ───────────────────────────────── */
+    .table-wrap { overflow-x: auto; max-height: 330px; overflow-y: auto; }
+    table { width: 100%; border-collapse: collapse; font-family: Consolas, monospace; font-size: 11.5px; }
+    th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid rgba(148, 163, 184, 0.14); white-space: nowrap; }
+    th { color: var(--cyan); background: #0b1324; position: sticky; top: 0; }
     tr:hover { background: rgba(0, 200, 255, 0.06); }
+
+    @media (max-width: 820px) {
+      body {
+        grid-template-rows: auto auto 1fr;
+        grid-template-columns: 1fr;
+        grid-template-areas: "header" "rail" "main";
+      }
+      nav.rail { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid rgba(0, 200, 255, 0.22); }
+      .nav-btn { width: auto; }
+      .rail-spacer, .rail-tip { display: none; }
+      .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .slider-row, .prob-row { grid-template-columns: 1fr; gap: 4px; }
+    }
   </style>
 </head>
 <body>
 
-  <!-- Header -->
+  <!-- Top Header -->
   <header>
     <div class="brand">
       <span class="brand-icon">&#9992;</span>
       <div>
-        <h1>ESP32 MPU6050 3D FLIGHT SIMULATOR &amp; LANDING PREDICTOR</h1>
-        <small>Safe Landing Angle Envelope: Pitch -3&deg;..+10&deg; | Roll &plusmn;8&deg; | Speed 35..85 m/s | Sink &le; 6.0 m/s</small>
+        <h1>AVIATION CONTROL DASHBOARD</h1>
+        <small>Telemetry, Landing Safety, Tilt Thresholds &amp; ESP32 Hardware Console (No Edge AI)</small>
       </div>
     </div>
 
-    <div class="header-actions">
-      <span id="engineBadge" class="pill ok">WEB ENGINE: READY</span>
-      <span id="espBadge" class="pill err">ESP32: DISCONNECTED</span>
-      <input id="pilotInput" type="text" value="Yudish" placeholder="Pilot name" />
-      <button id="btnStart" class="btn-start" onclick="startFlight()">Start Flight</button>
-      <button id="btnStop" class="btn-stop" onclick="stopFlight()" disabled>Stop Flight</button>
-      <button id="btnApproach" class="btn-cyan" onclick="setupLandingApproach()" disabled>Landing Approach</button>
-      <button id="btnCrashTest" class="btn-warn" onclick="triggerCrash('Manual Crash Test')" disabled>Test Crash</button>
-      <button id="btnEsp" class="btn-cyan" onclick="connectESP32()">Connect ESP32</button>
+    <div class="header-pills">
+      <span id="telemetryPill" class="pill ok">TELEMETRY: READY (NO AI)</span>
+      <span id="espConnBadge" class="pill err">ESP32: DISCONNECTED</span>
     </div>
   </header>
 
-  <!-- 3D Viewport -->
-  <section id="viewport">
-    <canvas id="simCanvas"></canvas>
+  <!-- Left Navigation Rail -->
+  <nav class="rail">
+    <button id="navOverview" class="nav-btn active" onclick="switchTab('overview')">Flight &amp; Landing</button>
+    <button id="navEsp32" class="nav-btn" onclick="switchTab('esp32')">ESP32 &amp; Wiring</button>
+    <button id="navTilt" class="nav-btn" onclick="switchTab('tilt')">Tilt Gestures</button>
+    <button id="navHistory" class="nav-btn" onclick="switchTab('history')">Flight Logs</button>
 
-    <div id="hudTopLeft" class="hud-chip">
-      <div>STATUS: <strong id="hudStatus" style="color:#00c8ff;">STANDBY</strong></div>
-      <div>ALTITUDE (AGL): <strong id="hudAlt">0.0 m</strong></div>
-      <div>SPEED: <strong id="hudSpeed">0.0 m/s</strong></div>
-      <div>SINK RATE: <strong id="hudSink">0.0 m/s</strong></div>
-      <div>HEADING: <strong id="hudHeading">000&deg;</strong></div>
-      <div>PITCH / ROLL: <strong id="hudAttitude">0&deg; / 0&deg;</strong></div>
+    <div class="rail-spacer"></div>
+    <div class="rail-tip">
+      Dashboard-only web console synced with deterministic &plusmn;12&deg; MPU6050 tilt threshold controls and browser session storage.
     </div>
+  </nav>
 
-    <div id="hudTopCenter" class="hud-chip">
-      <div>LANDING PREDICTION: <strong id="hudLandingStatus" style="color:#22c55e;">SAFE</strong></div>
-      <div id="hudLandingOutcome" style="font-size:11px; color:#cbd5e1; margin-top:2px;">
-        Pitch Safe: -3&deg; to +10&deg; &bull; Roll Safe: -8&deg; to +8&deg;
-      </div>
-    </div>
+  <!-- Main Tab Content -->
+  <main>
 
-    <div id="hudTopRight" class="hud-chip">
-      <div>LEVELS: <strong id="hudLevels" style="color:#22c55e;">0</strong></div>
-      <div>DISTANCE: <strong id="hudDist">0.0 m</strong></div>
-      <div>NEXT RING: <strong id="hudNextRing">-- m</strong></div>
-      <div>GESTURE: <strong id="hudGesture" style="color:#00c8ff;">NEUTRAL</strong></div>
-    </div>
-
-    <div id="hudBottomLeft" class="hud-chip">
-      <strong>W/S</strong> Pitch &bull; <strong>A/D</strong> Bank/Turn &bull;
-      <strong>&uarr;/&darr;</strong> Speed &bull; <strong>Space</strong> Level Wings &bull;
-      Touch down on flat runway inside <strong>Pitch -3&deg;..+10&deg;, Roll &plusmn;8&deg;</strong> for Safe Landing!
-    </div>
-
-    <div id="unsafeAlertBanner">&#9888; UNSAFE LANDING CONDITION — CORRECT PITCH / ROLL ANGLES</div>
-    <div id="eventBanner"></div>
-  </section>
-
-  <!-- Right Sidebar: Landing Safety + Telemetry + Tilt Controls -->
-  <aside>
-    <div class="card">
-      <h2>
-        Landing Prediction
-        <span id="landingBadge" class="pill ok">SAFE</span>
-      </h2>
-
-      <div id="landingBox" class="safe-box">
-        <strong id="landingOutcomeText">SAFE FLIGHT ATTITUDE</strong>
-        <div id="landingAlertText" style="color:#cbd5e1; margin-top:3px;">
-          All angles &amp; speed within safe landing envelope.
+    <!-- Tab 1: Flight & Landing Overview -->
+    <section id="tab-overview" class="tab-pane active">
+      <div class="card">
+        <div class="section-title">Flight Session Controls</div>
+        <div class="row">
+          <label class="muted" for="pilotField">Pilot:</label>
+          <input id="pilotField" type="text" value="Yudish" placeholder="Pilot name" />
+          <button id="btnStart" class="btn btn-green" onclick="startFlight()">Start Flight</button>
+          <button id="btnStop" class="btn btn-red" onclick="stopFlight()" disabled>Stop Flight</button>
+          <button id="btnApproach" class="btn btn-cyan" onclick="alignFinalApproach()" disabled>Align Final Approach</button>
+          <button id="btnCrash" class="btn btn-amber" onclick="triggerCrash('Dashboard Crash Test')" disabled>Simulate Crash</button>
         </div>
       </div>
 
-      <div class="kv-row"><span>Safe Pitch Angle</span><span id="safePitchStatus">-3.0&deg; to +10.0&deg; (Now: 0.0&deg;)</span></div>
-      <div class="kv-row"><span>Safe Roll Angle</span><span id="safeRollStatus">-8.0&deg; to +8.0&deg; (Now: 0.0&deg;)</span></div>
-      <div class="kv-row"><span>Safe Speed / Sink</span><span id="safeSpeedStatus">35-85 m/s | &le; 6.0 m/s</span></div>
-      <div class="kv-row"><span>Predicted Touchdown</span><span id="touchdownEta">Level / Climbing</span></div>
-    </div>
+      <div class="card">
+        <div class="card-header">
+          <span class="section-title">Landing Prediction &amp; Safe Angle Monitor</span>
+          <span id="landingBadge" class="pill ok">SAFE</span>
+        </div>
 
-    <div class="card">
-      <h2>Live Flight Session <span id="sessionLabel">#--</span></h2>
-      <div class="metrics-grid">
-        <div class="metric">
-          <span class="lbl">DISTANCE TRAVELED</span>
-          <span class="val cyan" id="statDistance">0.0 m</span>
+        <div id="landingBox" class="safe-box">
+          <strong id="landingOutcomeLabel">SAFE FLIGHT ATTITUDE</strong>
+          <span id="landingAlertLabel">All angles &amp; speed within safe landing envelope.</span>
         </div>
-        <div class="metric">
-          <span class="lbl">LEVELS COMPLETED</span>
-          <span class="val green" id="statLevels">0</span>
+
+        <div class="kv-row">
+          <span class="k">Pitch Angle</span>
+          <span class="v" id="pitchLiveLabel">+0.0&deg; (Safe: -3.0&deg; to +10.0&deg;)</span>
         </div>
-        <div class="metric">
-          <span class="lbl">MAX HEIGHT</span>
-          <span class="val cyan" id="statMaxAlt">0.0 m</span>
+        <div class="kv-row">
+          <span class="k">Roll (Bank) Angle</span>
+          <span class="v" id="rollLiveLabel">+0.0&deg; (Safe: -8.0&deg; to +8.0&deg;)</span>
         </div>
-        <div class="metric">
-          <span class="lbl">SAFE LANDINGS / CRASHES</span>
-          <span class="val" id="statLandingsCrashes">
-            <span style="color:#22c55e;">0</span> / <span style="color:#ef4444;">0</span>
+        <div class="kv-row">
+          <span class="k">Speed / Sink Rate</span>
+          <span class="v" id="speedSinkLabel">0.0 m/s | Sink 0.0 m/s (Safe &le; 6.0)</span>
+        </div>
+        <div class="kv-row">
+          <span class="k">Predicted Touchdown ETA</span>
+          <span class="v" id="etaLabel">Level / Climbing</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">Live Flight Telemetry</div>
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <span class="lbl">SESSION</span>
+            <span class="val cyan" id="sessionVal">#--</span>
+          </div>
+          <div class="metric-box">
+            <span class="lbl">DISTANCE TRAVELED</span>
+            <span class="val cyan" id="distanceVal">0.0 m</span>
+          </div>
+          <div class="metric-box">
+            <span class="lbl">LEVELS COMPLETED</span>
+            <span class="val green" id="levelsVal">0</span>
+          </div>
+          <div class="metric-box">
+            <span class="lbl">MAX HEIGHT TRAVELED</span>
+            <span class="val cyan" id="maxAltVal">0.0 m</span>
+          </div>
+          <div class="metric-box">
+            <span class="lbl">CURRENT HEIGHT (AGL)</span>
+            <span class="val" id="currAltVal">0.0 m</span>
+          </div>
+          <div class="metric-box">
+            <span class="lbl">SAFE LANDINGS / CRASHES</span>
+            <span class="val" id="safeCrashVal">0 / 0</span>
+          </div>
+        </div>
+
+        <div class="kv-row"><span class="k">Start Time</span><span class="v" id="startTimeVal">-</span></div>
+        <div class="kv-row"><span class="k">Stop Time</span><span class="v" id="stopTimeVal">-</span></div>
+        <div class="kv-row"><span class="k">Flight Duration</span><span class="v" id="durationVal">0 s</span></div>
+        <div class="kv-row"><span class="k">Flight Status</span><span class="v" id="statusVal">STANDBY</span></div>
+        <div class="kv-row"><span class="k">Active Tilt Gesture</span><span class="v" id="overviewGestureVal">NEUTRAL (100.0%)</span></div>
+      </div>
+    </section>
+
+    <!-- Tab 2: ESP32 Hardware & Wiring -->
+    <section id="tab-esp32" class="tab-pane">
+      <div class="card">
+        <div class="section-title">ESP32 Hardware Connection (USB Serial &bull; 115200 baud)</div>
+        <div class="row">
+          <button id="btnConnectEsp" class="btn btn-green" onclick="connectESP32()">Connect ESP32</button>
+          <button id="btnDisconnectEsp" class="btn btn-red" onclick="disconnectESP32()" disabled>Disconnect</button>
+        </div>
+
+        <div class="row">
+          <button class="btn btn-dark" onclick="simulateEsp32Packet('GESTURE:TILT_LEFT,CONF:96.4')">Sim ESP32: TILT_LEFT</button>
+          <button class="btn btn-dark" onclick="simulateEsp32Packet('GESTURE:TILT_BACK,CONF:95.2')">Sim ESP32: TILT_BACK</button>
+          <button class="btn btn-dark" onclick="simulateEsp32Packet('IMU:0.55,0.01,0.82,1.2,24.0,0.4')">Sim Raw IMU Packet</button>
+          <button class="btn btn-dark" onclick="simulateEsp32Packet('CMD:SPEED_UP')">Sim Button 1 (Speed +)</button>
+        </div>
+
+        <div id="serialConsole" class="console-box">
+          [ESP32 Console] Ready. Click "Connect ESP32" (Chrome/Edge over HTTPS) or test with simulated packets above.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">Circuit Wiring &amp; ESP32 Control Guide</div>
+        <ul class="wiring-list">
+          <li>&bull; MPU6050 VCC  -&gt; ESP32 3.3V</li>
+          <li>&bull; MPU6050 GND  -&gt; ESP32 GND</li>
+          <li>&bull; MPU6050 SDA  -&gt; ESP32 GPIO 21</li>
+          <li>&bull; MPU6050 SCL  -&gt; ESP32 GPIO 22</li>
+          <li>&bull; Button 1 (Speed +) -&gt; ESP32 GPIO 12 (to GND)</li>
+          <li>&bull; Button 2 (Speed -) -&gt; ESP32 GPIO 13 (to GND)</li>
+          <li>&bull; Button 3 (Reset)   -&gt; ESP32 GPIO 14 (to GND)</li>
+        </ul>
+        <div class="guide-steps">
+          <strong>How to Control the Simulator with ESP32 + MPU6050:</strong><br />
+          1. Wire MPU6050 (I2C) and 3 push buttons to your ESP32-WROOM-32 DevKit V1 as shown above.<br />
+          2. Open <code>esp32/GestureController/GestureController.ino</code> in Arduino IDE (uses built-in <code>Wire.h</code>, no neural-network weights required).<br />
+          3. Select Board: <strong>ESP32 Dev Module</strong> and Port, then click <strong>Upload</strong>.<br />
+          4. Close Arduino Serial Monitor so the COM port is free, then click <strong>Connect ESP32</strong> above.<br />
+          5. Tilt your hand to fly (&plusmn;12&deg; threshold): Left/Right = Bank &amp; Turn | Forward = Dive | Back = Climb | Flat = Neutral | Buttons = Speed+/Speed-/Reset.
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Tilt Gesture Thresholds -->
+    <section id="tab-tilt" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <span class="section-title">MPU6050 Tilt Gesture Thresholds (&plusmn;12&deg; Deadband)</span>
+          <span id="tiltPredictedLabel" style="font-family:Consolas,monospace; font-size:14px; font-weight:700; color:var(--cyan);">
+            NEUTRAL (100.0%)
           </span>
         </div>
+
+        <div class="row" id="quickGestureButtons">
+          <button class="btn btn-dark active-gesture" data-gesture="NEUTRAL" onclick="applyGestureSample('NEUTRAL')">NEUTRAL</button>
+          <button class="btn btn-dark" data-gesture="TILT_LEFT" onclick="applyGestureSample('TILT_LEFT')">TILT_LEFT</button>
+          <button class="btn btn-dark" data-gesture="TILT_RIGHT" onclick="applyGestureSample('TILT_RIGHT')">TILT_RIGHT</button>
+          <button class="btn btn-dark" data-gesture="TILT_FORWARD" onclick="applyGestureSample('TILT_FORWARD')">TILT_FORWARD</button>
+          <button class="btn btn-dark" data-gesture="TILT_BACK" onclick="applyGestureSample('TILT_BACK')">TILT_BACK</button>
+        </div>
+
+        <div class="slider-row">
+          <span style="color:var(--muted);">Simulated MPU6050 Hand Pitch (deg)</span>
+          <input id="handPitchSlider" type="range" min="-45" max="45" step="0.5" value="0" oninput="onHandSlidersInput()" />
+          <span id="handPitchVal" style="font-family:Consolas,monospace; text-align:right;">0.0&deg;</span>
+        </div>
+
+        <div class="slider-row">
+          <span style="color:var(--muted);">Simulated MPU6050 Hand Roll (deg)</span>
+          <input id="handRollSlider" type="range" min="-45" max="45" step="0.5" value="0" oninput="onHandSlidersInput()" />
+          <span id="handRollVal" style="font-family:Consolas,monospace; text-align:right;">0.0&deg;</span>
+        </div>
+
+        <div style="border-top:1px solid rgba(148,163,184,0.16); padding-top:10px; display:flex; flex-direction:column; gap:8px;" id="activationBars">
+          <div class="prob-row">
+            <span>NEUTRAL       (Level Flight)</span>
+            <div class="bar-track"><div id="bar-NEUTRAL" class="bar-fill" style="width:100%;"></div></div>
+            <span id="pct-NEUTRAL" style="text-align:right;">100.0%</span>
+          </div>
+          <div class="prob-row">
+            <span>TILT_LEFT     (Bank Left / Turn West)</span>
+            <div class="bar-track"><div id="bar-TILT_LEFT" class="bar-fill" style="width:0%;"></div></div>
+            <span id="pct-TILT_LEFT" style="text-align:right;">0.0%</span>
+          </div>
+          <div class="prob-row">
+            <span>TILT_RIGHT    (Bank Right / Turn East)</span>
+            <div class="bar-track"><div id="bar-TILT_RIGHT" class="bar-fill" style="width:0%;"></div></div>
+            <span id="pct-TILT_RIGHT" style="text-align:right;">0.0%</span>
+          </div>
+          <div class="prob-row">
+            <span>TILT_FORWARD  (Pitch Down / Dive)</span>
+            <div class="bar-track"><div id="bar-TILT_FORWARD" class="bar-fill" style="width:0%;"></div></div>
+            <span id="pct-TILT_FORWARD" style="text-align:right;">0.0%</span>
+          </div>
+          <div class="prob-row">
+            <span>TILT_BACK     (Pitch Up / Climb)</span>
+            <div class="bar-track"><div id="bar-TILT_BACK" class="bar-fill" style="width:0%;"></div></div>
+            <span id="pct-TILT_BACK" style="text-align:right;">0.0%</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Flight Logs & Crash History -->
+    <section id="tab-history" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <span class="section-title">All Flight Sessions (Browser Storage)</span>
+          <div class="row">
+            <button class="btn btn-cyan" onclick="renderHistoryTable()">Refresh Logs</button>
+            <button class="btn btn-amber" onclick="clearAllRecords()">Clear History</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Session</th>
+                <th>Pilot</th>
+                <th>Status</th>
+                <th>Start Time</th>
+                <th>Stop Time</th>
+                <th>Distance</th>
+                <th>Levels</th>
+                <th>Max Height</th>
+                <th>Safe Landings</th>
+                <th>Crashes</th>
+                <th>Landing Safety</th>
+              </tr>
+            </thead>
+            <tbody id="recordsBody">
+              <tr><td colspan="11" style="color:#94a3b8;">No flights recorded yet. Click Start Flight in Flight &amp; Landing.</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <div style="margin-top:7px;">
-        <div class="kv-row"><span>Current Height</span><span id="statCurrAlt">0.0 m</span></div>
-        <div class="kv-row"><span>Start Time</span><span id="statStartTime">-</span></div>
-        <div class="kv-row"><span>Stop Time</span><span id="statStopTime">-</span></div>
-        <div class="kv-row"><span>Duration</span><span id="statDuration">0 s</span></div>
-        <div class="kv-row"><span>Flight Status</span><span id="statStatus">STANDBY</span></div>
+      <div class="card">
+        <div class="section-title">Active Session Crash &amp; Landing Events</div>
+        <div id="eventLogConsole" class="console-box crash-log">
+          [Event Log] No crashes or landing events recorded yet.
+        </div>
       </div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>Tilt Gesture Control <span id="tiltConfLabel">100.0%</span></h2>
-      <div class="kv-row"><span>Active Gesture</span><span id="tiltGestureLabel">NEUTRAL</span></div>
-      <div class="kv-row"><span>Sensor Source</span><span id="tiltSourceLabel">MPU6050_TILT_THRESHOLD</span></div>
-
-      <div class="gesture-pad">
-        <button class="gesture-btn" onclick="sendTiltGesture('TILT_BACK')">&#8593; Climb<br><small>TILT_BACK</small></button>
-        <button class="gesture-btn active" onclick="sendTiltGesture('NEUTRAL')">&#9679; Level<br><small>NEUTRAL</small></button>
-        <button class="gesture-btn" onclick="sendTiltGesture('TILT_FORWARD')">&#8595; Dive<br><small>TILT_FWD</small></button>
-        <button class="gesture-btn" onclick="sendTiltGesture('TILT_LEFT')">&#8592; Left<br><small>TILT_LEFT</small></button>
-        <button class="gesture-btn" onclick="adjustThrottle(15)">+ Speed<br><small>BTN_1</small></button>
-        <button class="gesture-btn" onclick="sendTiltGesture('TILT_RIGHT')">&#8594; Right<br><small>TILT_RIGHT</small></button>
-        <button class="gesture-btn" onclick="adjustThrottle(-15)">- Speed<br><small>BTN_2</small></button>
-        <button class="gesture-btn" onclick="recoverAircraft()">Stabilize<br><small>SPACE</small></button>
-        <button class="gesture-btn" onclick="resetPosition()">Reset Pos<br><small>BTN_3</small></button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Crash Log (Current Session)</h2>
-      <div id="crashList" class="crash-list">No crashes recorded in current session.</div>
-    </div>
-  </aside>
-
-  <!-- Bottom: Saved Flight Records -->
-  <section id="historySection">
-    <div class="history-header">
-      <h2>FLIGHT RECORDS (BROWSER SESSION STORAGE)</h2>
-      <div style="display:flex; gap:6px;">
-        <button class="btn-cyan" onclick="loadAllRecords()">Refresh</button>
-        <button class="btn-warn" onclick="clearAllRecords()">Clear History</button>
-      </div>
-    </div>
-    <table>
-      <thead>
-        <tr>
-          <th>Session</th>
-          <th>Pilot</th>
-          <th>Status</th>
-          <th>Start Time</th>
-          <th>Stop Time</th>
-          <th>Distance</th>
-          <th>Levels</th>
-          <th>Max Height</th>
-          <th>Safe Landings</th>
-          <th>Crashes</th>
-          <th>Landing Safety</th>
-        </tr>
-      </thead>
-      <tbody id="recordsBody">
-        <tr><td colspan="11" style="color:#94a3b8;">No flights recorded yet. Click Start Flight!</td></tr>
-      </tbody>
-    </table>
-  </section>
+  </main>
 
 <script>
   // ═══════════════════════════════════════════════════════════════════════
-  // 1. Safe Landing Envelope & Deterministic Tilt Threshold Constants
+  // 1. Constants & Deterministic MPU6050 Tilt Detector (No Edge AI)
   // ═══════════════════════════════════════════════════════════════════════
   const SAFE_PITCH_MIN = -3.0;
   const SAFE_PITCH_MAX = 10.0;
   const SAFE_ROLL_MAX = 8.0;
   const SAFE_SPEED_MAX = 85.0;
   const SAFE_SINK_MAX = 6.0;
-  const TILT_DEADBAND_DEG = 12.0;
-  const TILT_MAX_DEG = 45.0;
-  const STORAGE_KEY = 'esp32_flight_records_v1';
+  const DEADBAND_DEG = 12.0;
+  const MAX_TILT_DEG = 45.0;
+  const STORAGE_KEY = 'esp32_dashboard_records_v1';
+  const GESTURES = ['NEUTRAL', 'TILT_LEFT', 'TILT_RIGHT', 'TILT_FORWARD', 'TILT_BACK'];
 
-  const sim = {
+  const state = {
+    flying: false,
     x: 0,
-    y: 45,
+    alt: 45,
     z: 0,
-    yaw: 0,
-    pitch: 0,
-    roll: 0,
+    yawDeg: 0,
+    pitchDeg: 0,
+    rollDeg: 0,
     speed: 0,
     targetSpeed: 70,
     distance: 0,
     levelsCompleted: 0,
-    flying: false,
-    sessionId: null,
-    activeGesture: 'NEUTRAL',
-    gestureConfidence: 100.0,
-    gestureSource: 'MPU6050_TILT_THRESHOLD',
+    nextCheckpointDist: 260,
     touchdownCooldown: 0,
-    propAngle: 0,
-    keys: {}
+    activeGesture: 'NEUTRAL',
+    activeConfidence: 100.0,
+    activeSource: 'MPU6050_TILT_THRESHOLD',
+    sessionStartMs: 0,
+    currentRecord: null,
+    serialPort: null,
+    serialReader: null,
+    espConnected: false
   };
 
   let recordsStore = loadStoredRecords();
-  let currentRecord = null;
-  let sessionStartMs = 0;
 
   function loadStoredRecords() {
     try {
@@ -516,7 +642,7 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(recordsStore.slice(0, 50)));
     } catch {
-      // Ignore storage quota errors in private browsing mode
+      // Ignore quota errors
     }
   }
 
@@ -534,18 +660,6 @@
       .replace(/"/g, '&quot;');
   }
 
-  const rings = [];
-  function resetRings() {
-    rings.length = 0;
-    for (let i = 1; i <= 25; i++) {
-      const zPos = -i * 260;
-      const xPos = Math.sin(i * 0.85) * 140;
-      const yPos = 55 + (i % 4) * 28;
-      rings.push({ id: i, x: xPos, y: yPos, z: zPos, radius: 34, cleared: false });
-    }
-  }
-  resetRings();
-
   function terrainHeight(x, z) {
     const distFromRunwayX = Math.max(0, Math.abs(x) - 32);
     const distFromRunwayZ = Math.max(0, Math.abs(z + 40) - 200);
@@ -558,8 +672,84 @@
     return Math.max(0, hills) * blend;
   }
 
-  // Deterministic landing safety evaluator (mirrors Threshold/LandingPredictor rules)
-  function evaluateLandingLocal(agl, speed, pitchDeg, rollDeg) {
+  function imuForGesture(gesture) {
+    let pitchDeg = 0;
+    let rollDeg = 0;
+    if (gesture === 'TILT_LEFT') rollDeg = -28;
+    else if (gesture === 'TILT_RIGHT') rollDeg = 28;
+    else if (gesture === 'TILT_FORWARD') pitchDeg = -28;
+    else if (gesture === 'TILT_BACK') pitchDeg = 28;
+    const pRad = pitchDeg * Math.PI / 180;
+    const rRad = rollDeg * Math.PI / 180;
+    return [
+      Math.sin(pRad),
+      Math.sin(rRad) * Math.cos(pRad),
+      Math.cos(rRad) * Math.cos(pRad),
+      0, 0, 0
+    ];
+  }
+
+  function tiltPercent(degAboveZero) {
+    return Math.min(100, ((degAboveZero - DEADBAND_DEG) / (MAX_TILT_DEG - DEADBAND_DEG)) * 100);
+  }
+
+  function computeActivationPercentages(imu) {
+    const pitchDeg = Math.atan2(imu[0], Math.hypot(imu[1], imu[2])) * 180 / Math.PI;
+    const rollDeg = Math.atan2(imu[1], Math.hypot(imu[0], imu[2])) * 180 / Math.PI;
+    const levels = { NEUTRAL: 0, TILT_LEFT: 0, TILT_RIGHT: 0, TILT_FORWARD: 0, TILT_BACK: 0 };
+
+    if (Math.abs(pitchDeg) <= DEADBAND_DEG && Math.abs(rollDeg) <= DEADBAND_DEG) {
+      levels.NEUTRAL = 100;
+    }
+    if (rollDeg < -DEADBAND_DEG) levels.TILT_LEFT = tiltPercent(-rollDeg);
+    else if (rollDeg > DEADBAND_DEG) levels.TILT_RIGHT = tiltPercent(rollDeg);
+    if (pitchDeg < -DEADBAND_DEG) levels.TILT_FORWARD = tiltPercent(-pitchDeg);
+    else if (pitchDeg > DEADBAND_DEG) levels.TILT_BACK = tiltPercent(pitchDeg);
+
+    return levels;
+  }
+
+  function detectTiltFromImu(imu) {
+    const pitchDeg = Math.atan2(imu[0], Math.hypot(imu[1], imu[2])) * 180 / Math.PI;
+    const rollDeg = Math.atan2(imu[1], Math.hypot(imu[0], imu[2])) * 180 / Math.PI;
+
+    let gesture;
+    let activeAngle;
+    if (Math.abs(pitchDeg) <= DEADBAND_DEG && Math.abs(rollDeg) <= DEADBAND_DEG) {
+      gesture = 'NEUTRAL';
+      activeAngle = Math.max(Math.abs(pitchDeg), Math.abs(rollDeg));
+    } else if (Math.abs(rollDeg) >= Math.abs(pitchDeg)) {
+      gesture = rollDeg < 0 ? 'TILT_LEFT' : 'TILT_RIGHT';
+      activeAngle = Math.abs(rollDeg);
+    } else {
+      gesture = pitchDeg < 0 ? 'TILT_FORWARD' : 'TILT_BACK';
+      activeAngle = Math.abs(pitchDeg);
+    }
+
+    const strengthPct = gesture === 'NEUTRAL'
+      ? 100 - (activeAngle / DEADBAND_DEG) * 20
+      : Math.min(100, 50 + ((activeAngle - DEADBAND_DEG) / (MAX_TILT_DEG - DEADBAND_DEG)) * 50);
+
+    return {
+      gesture,
+      confidence: Math.round(Math.max(0, strengthPct) * 10) / 10,
+      source: 'MPU6050_TILT_THRESHOLD',
+      levels: computeActivationPercentages(imu),
+      pitchDeg,
+      rollDeg
+    };
+  }
+
+  function normalizeGestureLabel(raw) {
+    const upper = String(raw || 'NEUTRAL').trim().toUpperCase();
+    if (['TILT_LEFT', 'LEFT', 'L'].includes(upper)) return 'TILT_LEFT';
+    if (['TILT_RIGHT', 'RIGHT', 'R'].includes(upper)) return 'TILT_RIGHT';
+    if (['TILT_FORWARD', 'TILT_FWD', 'FORWARD', 'DIVE', 'DOWN'].includes(upper)) return 'TILT_FORWARD';
+    if (['TILT_BACK', 'BACK', 'CLIMB', 'UP'].includes(upper)) return 'TILT_BACK';
+    return 'NEUTRAL';
+  }
+
+  function evaluateLanding(agl, speed, pitchDeg, rollDeg) {
     const sinkRate = -Math.sin(pitchDeg * Math.PI / 180) * speed;
     const unsafe = [];
     const caution = [];
@@ -579,84 +769,85 @@
     else if (speed > SAFE_SPEED_MAX) caution.push(`Fast ${speed.toFixed(0)} m/s (Max 85)`);
 
     let status = 'SAFE';
-    let alertActive = false;
-    let msg = 'Safe angles & speed for landing.';
     let predictedOutcome = 'SAFE FLIGHT ATTITUDE';
+    let alertMessage = 'All angles & speed within safe landing envelope.';
 
     if (unsafe.length > 0) {
       status = 'UNSAFE';
-      alertActive = true;
-      msg = unsafe.join(' | ');
       predictedOutcome = 'UNSAFE ATTITUDE - Stabilize Pitch (-3°..+10°) & Roll (±8°)';
+      alertMessage = unsafe.join(' | ');
     } else if (caution.length > 0) {
       status = 'CAUTION';
-      alertActive = agl < 65;
-      msg = caution.join(' | ');
       predictedOutcome = 'CAUTION APPROACH - Adjust Pitch, Roll or Airspeed';
+      alertMessage = caution.join(' | ');
     }
 
     const timeToTouchdownSec = sinkRate > 0.2 ? agl / sinkRate : -1.0;
-    return { status, alertActive, msg, predictedOutcome, sinkRate, pitchDeg, rollDeg, timeToTouchdownSec };
+    return { status, predictedOutcome, alertMessage, pitchDeg, rollDeg, speed, sinkRate, timeToTouchdownSec };
   }
 
-  // Deterministic MPU6050 tilt threshold classifier (no Edge AI / no neural network)
-  function detectTiltFromImu(ax, ay, az) {
-    const pitchDeg = Math.atan2(ax, Math.hypot(ay, az)) * 180 / Math.PI;
-    const rollDeg = Math.atan2(ay, Math.hypot(ax, az)) * 180 / Math.PI;
-
-    let gesture;
-    let activeAngle;
-    if (Math.abs(pitchDeg) <= TILT_DEADBAND_DEG && Math.abs(rollDeg) <= TILT_DEADBAND_DEG) {
-      gesture = 'NEUTRAL';
-      activeAngle = Math.max(Math.abs(pitchDeg), Math.abs(rollDeg));
-    } else if (Math.abs(rollDeg) >= Math.abs(pitchDeg)) {
-      gesture = rollDeg < 0 ? 'TILT_LEFT' : 'TILT_RIGHT';
-      activeAngle = Math.abs(rollDeg);
-    } else {
-      gesture = pitchDeg < 0 ? 'TILT_FORWARD' : 'TILT_BACK';
-      activeAngle = Math.abs(pitchDeg);
-    }
-
-    const rawStrength = gesture === 'NEUTRAL'
-      ? 100.0 - (activeAngle / TILT_DEADBAND_DEG) * 20.0
-      : Math.min(100.0, 50.0 + ((activeAngle - TILT_DEADBAND_DEG) / (TILT_MAX_DEG - TILT_DEADBAND_DEG)) * 50.0);
-
-    return {
-      gesture,
-      confidence: Math.round(Math.max(0, rawStrength) * 10) / 10,
-      source: 'MPU6050_TILT_THRESHOLD'
+  // ═══════════════════════════════════════════════════════════════════════
+  // 2. Navigation Tabs
+  // ═══════════════════════════════════════════════════════════════════════
+  function switchTab(tabKey) {
+    const map = {
+      overview: { pane: 'tab-overview', nav: 'navOverview' },
+      esp32: { pane: 'tab-esp32', nav: 'navEsp32' },
+      tilt: { pane: 'tab-tilt', nav: 'navTilt' },
+      history: { pane: 'tab-history', nav: 'navHistory' }
     };
-  }
-
-  function normalizeGestureLabel(raw) {
-    const upper = String(raw || 'NEUTRAL').trim().toUpperCase();
-    if (['TILT_LEFT', 'LEFT', 'L'].includes(upper)) return 'TILT_LEFT';
-    if (['TILT_RIGHT', 'RIGHT', 'R'].includes(upper)) return 'TILT_RIGHT';
-    if (['TILT_FORWARD', 'TILT_FWD', 'FORWARD', 'DIVE', 'DOWN'].includes(upper)) return 'TILT_FORWARD';
-    if (['TILT_BACK', 'BACK', 'CLIMB', 'UP'].includes(upper)) return 'TILT_BACK';
-    return 'NEUTRAL';
+    Object.values(map).forEach(entry => {
+      document.getElementById(entry.pane).classList.remove('active');
+      document.getElementById(entry.nav).classList.remove('active');
+    });
+    const chosen = map[tabKey];
+    if (chosen) {
+      document.getElementById(chosen.pane).classList.add('active');
+      document.getElementById(chosen.nav).classList.add('active');
+    }
+    if (tabKey === 'history') renderHistoryTable();
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // 2. Client-Side Flight Session Lifecycle & Telemetry
+  // 3. Flight Session Actions & Telemetry
   // ═══════════════════════════════════════════════════════════════════════
+  function appendSerialLog(line) {
+    const box = document.getElementById('serialConsole');
+    const div = document.createElement('div');
+    div.textContent = `[${formatTimestamp().split(' ')[1]}] ${line}`;
+    box.appendChild(div);
+    while (box.children.length > 80) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function appendEventLog(line) {
+    const box = document.getElementById('eventLogConsole');
+    const div = document.createElement('div');
+    div.textContent = `[${formatTimestamp()}] ${line}`;
+    box.appendChild(div);
+    while (box.children.length > 60) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+  }
+
   function startFlight() {
-    const pilot = (document.getElementById('pilotInput').value || 'Pilot').trim() || 'Pilot';
+    const pilot = (document.getElementById('pilotField').value || 'Yudish').trim() || 'Yudish';
     const nextId = recordsStore.reduce((m, r) => Math.max(m, r.sessionId || 0), 0) + 1;
-    sessionStartMs = Date.now();
+    state.sessionStartMs = Date.now();
+    state.flying = true;
+    state.x = 0;
+    state.alt = 55;
+    state.z = 0;
+    state.yawDeg = 0;
+    state.pitchDeg = 1.7;
+    state.rollDeg = 0;
+    state.speed = 65;
+    state.targetSpeed = 75;
+    state.distance = 0;
+    state.levelsCompleted = 0;
+    state.nextCheckpointDist = 260;
+    state.touchdownCooldown = 0;
 
-    sim.sessionId = nextId;
-    sim.flying = true;
-    sim.x = 0; sim.y = 55; sim.z = 0;
-    sim.yaw = 0; sim.pitch = 0.03; sim.roll = 0;
-    sim.speed = 65; sim.targetSpeed = 75;
-    sim.distance = 0;
-    sim.levelsCompleted = 0;
-    sim.activeGesture = 'NEUTRAL';
-    sim.touchdownCooldown = 0;
-    resetRings();
-
-    currentRecord = {
+    state.currentRecord = {
       sessionId: nextId,
       pilotName: pilot,
       status: 'FLYING',
@@ -667,133 +858,350 @@
       levelsCompleted: 0,
       currentAltitude: 55,
       maxAltitude: 55,
-      currentSpeed: 65,
       safeLandingsCount: 0,
       crashCount: 0,
-      crashes: [],
-      landingAssessment: evaluateLandingLocal(55, 65, sim.pitch * 180 / Math.PI, 0)
+      landingAssessment: evaluateLanding(55, 65, 1.7, 0)
     };
-    recordsStore.unshift(currentRecord);
+    recordsStore.unshift(state.currentRecord);
     saveStoredRecords();
 
     document.getElementById('btnStart').disabled = true;
     document.getElementById('btnStop').disabled = false;
     document.getElementById('btnApproach').disabled = false;
-    document.getElementById('btnCrashTest').disabled = false;
-    setActiveGesture('NEUTRAL', 100.0, 'MPU6050_TILT_THRESHOLD');
-    applyRecordToPanel(currentRecord);
-    loadAllRecords();
+    document.getElementById('btnCrash').disabled = false;
+
+    appendEventLog(`Flight STARTED — Session #${nextId} (Pilot: ${pilot})`);
+    updateDashboardUI();
+    renderHistoryTable();
   }
 
-  function setupLandingApproach() {
-    if (!sim.flying) return;
-    sim.x = 0;
-    sim.y = 32;
-    sim.z = 75;
-    sim.yaw = 0;
-    sim.pitch = -0.025; // ~ -1.4 deg gentle descent inside -3..+10 safe zone
-    sim.roll = 0;
-    sim.speed = 58;
-    sim.targetSpeed = 58;
-    setActiveGesture('NEUTRAL', 100.0, 'MPU6050_TILT_THRESHOLD');
-    showEventBanner('FINAL APPROACH ALIGNED — HOLD PITCH -3°..+10° & ROLL ±8°', '#0284c7');
+  function alignFinalApproach() {
+    if (!state.flying) return;
+    state.x = 0;
+    state.alt = 32;
+    state.z = 75;
+    state.yawDeg = 0;
+    state.pitchDeg = -1.4;
+    state.rollDeg = 0;
+    state.speed = 58;
+    state.targetSpeed = 58;
+    applyGestureSample('NEUTRAL');
+    appendEventLog('Aligned on final runway approach (32m AGL, Pitch -1.4 deg, Speed 58 m/s).');
+    updateDashboardUI();
   }
 
   function stopFlight() {
-    if (!currentRecord) return;
-    syncTelemetry();
-    currentRecord.status = 'COMPLETED';
-    currentRecord.stopTime = formatTimestamp();
-    currentRecord.currentSpeed = 0;
+    if (!state.currentRecord) return;
+    state.flying = false;
+    state.speed = 0;
+    state.currentRecord.status = 'COMPLETED';
+    state.currentRecord.stopTime = formatTimestamp();
+    state.currentRecord.durationSeconds = Math.floor((Date.now() - state.sessionStartMs) / 1000);
     saveStoredRecords();
 
-    sim.flying = false;
-    sim.speed = 0;
     document.getElementById('btnStart').disabled = false;
     document.getElementById('btnStop').disabled = true;
     document.getElementById('btnApproach').disabled = true;
-    document.getElementById('btnCrashTest').disabled = true;
-    document.getElementById('unsafeAlertBanner').style.display = 'none';
-    applyRecordToPanel(currentRecord);
-    loadAllRecords();
-  }
+    document.getElementById('btnCrash').disabled = true;
 
-  function showEventBanner(text, bgColor) {
-    const banner = document.getElementById('eventBanner');
-    banner.textContent = text;
-    banner.style.background = bgColor === '#059669'
-      ? 'rgba(5, 150, 105, 0.28)'
-      : bgColor === '#0284c7'
-        ? 'rgba(2, 132, 199, 0.25)'
-        : 'rgba(220, 38, 38, 0.28)';
-    banner.style.color = '#f8fafc';
-    banner.style.display = 'flex';
-    setTimeout(() => { banner.style.display = 'none'; }, 1600);
+    appendEventLog(`Flight COMPLETED — Session #${state.currentRecord.sessionId} (${state.distance.toFixed(1)} m)`);
+    updateDashboardUI();
+    renderHistoryTable();
   }
 
   function recordSafeLanding(pitchDeg, rollDeg) {
-    if (!currentRecord || !sim.flying || sim.touchdownCooldown > 0) return;
-    sim.touchdownCooldown = 2.5;
-    showEventBanner(
-      `SAFE LANDING RECORDED (Pitch ${pitchDeg.toFixed(1)}°, Roll ${rollDeg.toFixed(1)}°)`,
-      '#059669'
-    );
-
-    currentRecord.safeLandingsCount = (currentRecord.safeLandingsCount || 0) + 1;
-    syncTelemetry();
-    loadAllRecords();
-
-    sim.y = 45;
-    sim.pitch = 0.04;
-    sim.roll = 0;
-    sim.speed = 65;
+    if (!state.currentRecord || !state.flying || state.touchdownCooldown > 0) return;
+    state.touchdownCooldown = 2.5;
+    state.currentRecord.safeLandingsCount = (state.currentRecord.safeLandingsCount || 0) + 1;
+    appendEventLog(`SAFE LANDING #${state.currentRecord.safeLandingsCount} (Pitch ${pitchDeg.toFixed(1)}°, Roll ${rollDeg.toFixed(1)}°)`);
+    state.alt = 45;
+    state.pitchDeg = 2.3;
+    state.rollDeg = 0;
+    state.speed = 65;
+    saveStoredRecords();
+    updateDashboardUI();
+    renderHistoryTable();
   }
 
   function triggerCrash(reason) {
-    if (!currentRecord || !sim.flying || sim.touchdownCooldown > 0) return;
-    sim.touchdownCooldown = 2.5;
-    showEventBanner('UNSAFE IMPACT — CRASH RECORDED', '#dc2626');
-
-    currentRecord.crashCount = (currentRecord.crashCount || 0) + 1;
-    currentRecord.crashes.push({
-      crashNumber: currentRecord.crashCount,
-      timestamp: formatTimestamp(),
-      altitude: sim.y,
-      distanceTraveled: sim.distance,
-      reason: reason || 'Terrain Collision'
-    });
-    syncTelemetry();
-    loadAllRecords();
-
-    sim.y = terrainHeight(sim.x, sim.z) + 65;
-    sim.pitch = 0.05;
-    sim.roll = 0;
-    sim.speed = 65;
-  }
-
-  function syncTelemetry() {
-    if (!currentRecord || !sim.flying) return;
-    const pitchDeg = sim.pitch * 180 / Math.PI;
-    const rollDeg = sim.roll * 180 / Math.PI;
-    const groundY = terrainHeight(sim.x, sim.z);
-    const agl = Math.max(0, sim.y - groundY);
-
-    currentRecord.durationSeconds = Math.floor((Date.now() - sessionStartMs) / 1000);
-    currentRecord.distanceTraveled = sim.distance;
-    currentRecord.levelsCompleted = sim.levelsCompleted;
-    currentRecord.currentAltitude = agl;
-    currentRecord.maxAltitude = Math.max(currentRecord.maxAltitude || 0, agl);
-    currentRecord.currentSpeed = sim.speed;
-    currentRecord.landingAssessment = evaluateLandingLocal(agl, sim.speed, pitchDeg, rollDeg);
-
+    if (!state.currentRecord || !state.flying || state.touchdownCooldown > 0) return;
+    state.touchdownCooldown = 2.5;
+    state.currentRecord.crashCount = (state.currentRecord.crashCount || 0) + 1;
+    appendEventLog(`CRASH #${state.currentRecord.crashCount} at Alt=${state.alt.toFixed(1)}m — ${reason}`);
+    state.alt = terrainHeight(state.x, state.z) + 65;
+    state.pitchDeg = 2.8;
+    state.rollDeg = 0;
+    state.speed = 65;
     saveStoredRecords();
-    applyRecordToPanel(currentRecord);
+    updateDashboardUI();
+    renderHistoryTable();
   }
 
-  function loadAllRecords() {
+  // ═══════════════════════════════════════════════════════════════════════
+  // 4. Tilt Gesture Controls & ESP32 Web Serial
+  // ═══════════════════════════════════════════════════════════════════════
+  function updateGestureUI(gesture, confidence, levels, source) {
+    state.activeGesture = gesture;
+    state.activeConfidence = confidence;
+    state.activeSource = source;
+
+    document.getElementById('tiltPredictedLabel').textContent = `${gesture} (${confidence.toFixed(1)}%)`;
+    document.getElementById('overviewGestureVal').textContent = `${gesture} (${confidence.toFixed(1)}%)`;
+
+    GESTURES.forEach(g => {
+      const pct = Math.max(0, Math.min(100, levels[g] || 0));
+      document.getElementById(`bar-${g}`).style.width = `${pct.toFixed(1)}%`;
+      document.getElementById(`pct-${g}`).textContent = `${pct.toFixed(1)}%`;
+    });
+
+    document.querySelectorAll('#quickGestureButtons button').forEach(btn => {
+      btn.classList.toggle('active-gesture', btn.dataset.gesture === gesture);
+    });
+  }
+
+  function applyGestureSample(gesture) {
+    const imu = imuForGesture(gesture);
+    const pred = detectTiltFromImu(imu);
+    document.getElementById('handPitchSlider').value = pred.pitchDeg.toFixed(1);
+    document.getElementById('handRollSlider').value = pred.rollDeg.toFixed(1);
+    document.getElementById('handPitchVal').textContent = `${pred.pitchDeg.toFixed(1)}°`;
+    document.getElementById('handRollVal').textContent = `${pred.rollDeg.toFixed(1)}°`;
+    updateGestureUI(pred.gesture, pred.confidence, pred.levels, pred.source);
+  }
+
+  function onHandSlidersInput() {
+    const pitchDeg = parseFloat(document.getElementById('handPitchSlider').value) || 0;
+    const rollDeg = parseFloat(document.getElementById('handRollSlider').value) || 0;
+    document.getElementById('handPitchVal').textContent = `${pitchDeg.toFixed(1)}°`;
+    document.getElementById('handRollVal').textContent = `${rollDeg.toFixed(1)}°`;
+
+    const pRad = pitchDeg * Math.PI / 180;
+    const rRad = rollDeg * Math.PI / 180;
+    const imu = [
+      Math.sin(pRad),
+      Math.sin(rRad) * Math.cos(pRad),
+      Math.cos(rRad) * Math.cos(pRad),
+      0, 0, 0
+    ];
+    const pred = detectTiltFromImu(imu);
+    updateGestureUI(pred.gesture, pred.confidence, pred.levels, pred.source);
+  }
+
+  function simulateEsp32Packet(line) {
+    appendSerialLog(`RX: ${line}`);
+    handleSerialLine(line);
+  }
+
+  function handleSerialLine(rawLine) {
+    const line = String(rawLine || '').trim();
+    if (!line) return;
+    if (line === 'CMD:SPEED_UP') {
+      state.targetSpeed = Math.min(180, state.targetSpeed + 12);
+      appendSerialLog(`Speed target -> ${state.targetSpeed.toFixed(0)} m/s`);
+    } else if (line === 'CMD:SPEED_DOWN') {
+      state.targetSpeed = Math.max(30, state.targetSpeed - 12);
+      appendSerialLog(`Speed target -> ${state.targetSpeed.toFixed(0)} m/s`);
+    } else if (line === 'CMD:RESET') {
+      state.x = 0; state.alt = 55; state.z = 0; state.pitchDeg = 0; state.rollDeg = 0;
+      applyGestureSample('NEUTRAL');
+    } else if (line.startsWith('GESTURE:')) {
+      const parts = line.split(',');
+      const label = normalizeGestureLabel(parts[0].slice('GESTURE:'.length));
+      let conf = 95.0;
+      if (parts.length > 1 && parts[1].startsWith('CONF:')) {
+        const parsed = parseFloat(parts[1].slice('CONF:'.length));
+        if (!Number.isNaN(parsed)) conf = parsed;
+      }
+      const levels = computeActivationPercentages(imuForGesture(label));
+      updateGestureUI(label, conf, levels, 'ESP32_TILT_SENSOR');
+    } else if (line.startsWith('IMU:')) {
+      const nums = line.slice('IMU:'.length).split(',').map(v => parseFloat(v.trim()));
+      if (nums.length >= 3 && !nums.slice(0, 3).some(Number.isNaN)) {
+        const pred = detectTiltFromImu(nums);
+        updateGestureUI(pred.gesture, pred.confidence, pred.levels, pred.source);
+      }
+    }
+  }
+
+  async function connectESP32() {
+    if (!('serial' in navigator)) {
+      alert('Web Serial API requires Chrome or Edge over HTTPS on desktop.');
+      return;
+    }
+    try {
+      const port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      state.serialPort = port;
+      state.espConnected = true;
+
+      const badge = document.getElementById('espConnBadge');
+      badge.textContent = 'ESP32: CONNECTED';
+      badge.className = 'pill ok';
+      document.getElementById('btnConnectEsp').disabled = true;
+      document.getElementById('btnDisconnectEsp').disabled = false;
+      appendSerialLog('Connected to ESP32 USB Serial @ 115200 baud.');
+
+      const decoder = new TextDecoderStream();
+      port.readable.pipeTo(decoder.writable);
+      state.serialReader = decoder.readable.getReader();
+      let buffer = '';
+
+      while (state.espConnected) {
+        const { value, done } = await state.serialReader.read();
+        if (done) break;
+        buffer += value;
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        lines.forEach(l => {
+          const trimmed = l.trim();
+          if (trimmed) {
+            appendSerialLog(`RX: ${trimmed}`);
+            handleSerialLine(trimmed);
+          }
+        });
+      }
+    } catch (err) {
+      appendSerialLog('Serial disconnected: ' + (err && err.message ? err.message : 'closed'));
+      await disconnectESP32();
+    }
+  }
+
+  async function disconnectESP32() {
+    state.espConnected = false;
+    try { if (state.serialReader) await state.serialReader.cancel(); } catch {}
+    try { if (state.serialPort) await state.serialPort.close(); } catch {}
+    state.serialReader = null;
+    state.serialPort = null;
+
+    const badge = document.getElementById('espConnBadge');
+    badge.textContent = 'ESP32: DISCONNECTED';
+    badge.className = 'pill err';
+    document.getElementById('btnConnectEsp').disabled = false;
+    document.getElementById('btnDisconnectEsp').disabled = true;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // 5. Telemetry Physics Tick & UI Binding
+  // ═══════════════════════════════════════════════════════════════════════
+  let lastTickMs = performance.now();
+
+  function tickTelemetry(nowMs) {
+    const dt = Math.min(0.1, (nowMs - lastTickMs) / 1000);
+    lastTickMs = nowMs;
+
+    if (state.flying && state.currentRecord) {
+      if (state.touchdownCooldown > 0) {
+        state.touchdownCooldown = Math.max(0, state.touchdownCooldown - dt);
+      }
+
+      let targetPitchDeg = 0;
+      let targetRollDeg = 0;
+      if (state.activeGesture === 'TILT_BACK') targetPitchDeg = 20;
+      else if (state.activeGesture === 'TILT_FORWARD') targetPitchDeg = -20;
+      else if (state.activeGesture === 'TILT_LEFT') targetRollDeg = -28;
+      else if (state.activeGesture === 'TILT_RIGHT') targetRollDeg = 28;
+
+      state.pitchDeg += (targetPitchDeg - state.pitchDeg) * Math.min(1, dt * 3.5);
+      state.rollDeg += (targetRollDeg - state.rollDeg) * Math.min(1, dt * 4.0);
+      state.yawDeg -= Math.sin(state.rollDeg * Math.PI / 180) * dt * 55;
+      state.speed += (state.targetSpeed - state.speed) * Math.min(1, dt * 2.5);
+
+      const yawRad = state.yawDeg * Math.PI / 180;
+      const pitchRad = state.pitchDeg * Math.PI / 180;
+      const vx = -Math.sin(yawRad) * Math.cos(pitchRad) * state.speed;
+      const vy = Math.sin(pitchRad) * state.speed;
+      const vz = -Math.cos(yawRad) * Math.cos(pitchRad) * state.speed;
+
+      state.x += vx * dt;
+      state.alt += vy * dt;
+      state.z += vz * dt;
+      state.distance += Math.hypot(vx, vy, vz) * dt;
+
+      if (state.distance >= state.nextCheckpointDist) {
+        state.levelsCompleted += 1;
+        state.nextCheckpointDist += 260;
+      }
+
+      const groundY = terrainHeight(state.x, state.z);
+      const agl = Math.max(0, state.alt - groundY);
+      const assessment = evaluateLanding(agl, state.speed, state.pitchDeg, state.rollDeg);
+
+      if (state.alt <= groundY + 3.0) {
+        const safeTouchdown =
+          groundY <= 2.5 &&
+          state.pitchDeg >= SAFE_PITCH_MIN &&
+          state.pitchDeg <= SAFE_PITCH_MAX &&
+          Math.abs(state.rollDeg) <= SAFE_ROLL_MAX &&
+          state.speed <= SAFE_SPEED_MAX &&
+          assessment.sinkRate <= 6.5;
+
+        if (safeTouchdown) recordSafeLanding(state.pitchDeg, state.rollDeg);
+        else triggerCrash(`Unsafe Touchdown (Pitch=${state.pitchDeg.toFixed(1)}°, Roll=${state.rollDeg.toFixed(1)}°)`);
+      }
+
+      const rec = state.currentRecord;
+      rec.durationSeconds = Math.floor((Date.now() - state.sessionStartMs) / 1000);
+      rec.distanceTraveled = state.distance;
+      rec.levelsCompleted = state.levelsCompleted;
+      rec.currentAltitude = agl;
+      rec.maxAltitude = Math.max(rec.maxAltitude || 0, agl);
+      rec.landingAssessment = assessment;
+
+      updateDashboardUI();
+    }
+  }
+
+  function updateDashboardUI() {
+    const rec = state.currentRecord;
+    const groundY = terrainHeight(state.x, state.z);
+    const agl = rec ? rec.currentAltitude : 0;
+    const a = rec && rec.landingAssessment
+      ? rec.landingAssessment
+      : evaluateLanding(agl, state.speed, state.pitchDeg, state.rollDeg);
+
+    const badge = document.getElementById('landingBadge');
+    const box = document.getElementById('landingBox');
+    badge.textContent = a.status;
+    if (a.status === 'UNSAFE') {
+      badge.className = 'pill err';
+      box.className = 'safe-box unsafe';
+    } else if (a.status === 'CAUTION') {
+      badge.className = 'pill warn';
+      box.className = 'safe-box caution';
+    } else {
+      badge.className = 'pill ok';
+      box.className = 'safe-box';
+    }
+
+    document.getElementById('landingOutcomeLabel').textContent = a.predictedOutcome;
+    document.getElementById('landingAlertLabel').textContent = a.alertMessage;
+    document.getElementById('pitchLiveLabel').textContent =
+      `${a.pitchDeg >= 0 ? '+' : ''}${a.pitchDeg.toFixed(1)}° (Safe: -3.0° to +10.0°)`;
+    document.getElementById('rollLiveLabel').textContent =
+      `${a.rollDeg >= 0 ? '+' : ''}${a.rollDeg.toFixed(1)}° (Safe: -8.0° to +8.0°)`;
+    document.getElementById('speedSinkLabel').textContent =
+      `${a.speed.toFixed(1)} m/s | Sink ${a.sinkRate.toFixed(1)} m/s (Safe <= 6.0)`;
+    document.getElementById('etaLabel').textContent =
+      a.timeToTouchdownSec > 0 ? `${a.timeToTouchdownSec.toFixed(1)} sec` : 'Level / Climbing';
+
+    if (rec) {
+      document.getElementById('sessionVal').textContent = `#${rec.sessionId}`;
+      document.getElementById('distanceVal').textContent = `${rec.distanceTraveled.toFixed(1)} m`;
+      document.getElementById('levelsVal').textContent = String(rec.levelsCompleted);
+      document.getElementById('maxAltVal').textContent = `${rec.maxAltitude.toFixed(1)} m`;
+      document.getElementById('currAltVal').textContent = `${Math.max(0, state.alt - groundY).toFixed(1)} m`;
+      document.getElementById('safeCrashVal').textContent = `${rec.safeLandingsCount} / ${rec.crashCount}`;
+      document.getElementById('startTimeVal').textContent = rec.startTime;
+      document.getElementById('stopTimeVal').textContent = rec.stopTime;
+      document.getElementById('durationVal').textContent = `${rec.durationSeconds} s`;
+      document.getElementById('statusVal').textContent = rec.status;
+    }
+  }
+
+  function renderHistoryTable() {
     const tbody = document.getElementById('recordsBody');
     if (!recordsStore.length) {
-      tbody.innerHTML = '<tr><td colspan="11" style="color:#94a3b8;">No flights recorded yet. Click Start Flight!</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="11" style="color:#94a3b8;">No flights recorded yet. Click Start Flight in Flight &amp; Landing.</td></tr>';
       return;
     }
     tbody.innerHTML = recordsStore.map(r => {
@@ -818,480 +1226,22 @@
   }
 
   function clearAllRecords() {
-    if (sim.flying) {
-      recordsStore = currentRecord ? [currentRecord] : [];
+    if (state.flying) {
+      recordsStore = state.currentRecord ? [state.currentRecord] : [];
     } else {
       recordsStore = [];
-      currentRecord = null;
+      state.currentRecord = null;
     }
     saveStoredRecords();
-    loadAllRecords();
+    renderHistoryTable();
   }
 
-  function applyRecordToPanel(rec) {
-    document.getElementById('sessionLabel').textContent = '#' + rec.sessionId;
-    document.getElementById('statDistance').textContent = Number(rec.distanceTraveled || 0).toFixed(1) + ' m';
-    document.getElementById('statLevels').textContent = rec.levelsCompleted || 0;
-    document.getElementById('statMaxAlt').textContent = Number(rec.maxAltitude || 0).toFixed(1) + ' m';
-    document.getElementById('statLandingsCrashes').innerHTML =
-      `<span style="color:#22c55e;">${rec.safeLandingsCount || 0}</span> / <span style="color:#ef4444;">${rec.crashCount || 0}</span>`;
-    document.getElementById('statCurrAlt').textContent = Number(rec.currentAltitude || 0).toFixed(1) + ' m';
-    document.getElementById('statStartTime').textContent = rec.startTime;
-    document.getElementById('statStopTime').textContent = rec.stopTime;
-    document.getElementById('statDuration').textContent = (rec.durationSeconds || 0) + ' s';
-    document.getElementById('statStatus').textContent = rec.status;
-    document.getElementById('hudStatus').textContent = rec.status;
+  setInterval(() => tickTelemetry(performance.now()), 100);
+  setInterval(() => { if (state.flying) saveStoredRecords(); }, 1000);
 
-    if (rec.landingAssessment) {
-      renderLandingAssessment(rec.landingAssessment);
-    }
-
-    const crashList = document.getElementById('crashList');
-    if (!rec.crashes || rec.crashes.length === 0) {
-      crashList.innerHTML = 'No crashes recorded in current session.';
-    } else {
-      crashList.innerHTML = rec.crashes.map(c =>
-        `<div class="crash-item">#${c.crashNumber} [${escapeHtml(c.timestamp)}] Alt=${Number(c.altitude).toFixed(1)}m &mdash; ${escapeHtml(c.reason)}</div>`
-      ).join('');
-    }
-  }
-
-  function renderLandingAssessment(a) {
-    const badge = document.getElementById('landingBadge');
-    const box = document.getElementById('landingBox');
-    const outcome = document.getElementById('landingOutcomeText');
-    const alertTxt = document.getElementById('landingAlertText');
-    const eta = document.getElementById('touchdownEta');
-
-    badge.textContent = a.status;
-    if (a.status === 'UNSAFE') {
-      badge.className = 'pill err';
-      box.className = 'safe-box unsafe';
-    } else if (a.status === 'CAUTION') {
-      badge.className = 'pill warn';
-      box.className = 'safe-box caution';
-    } else {
-      badge.className = 'pill ok';
-      box.className = 'safe-box';
-    }
-
-    outcome.textContent = a.predictedOutcome;
-    alertTxt.textContent = a.msg;
-    eta.textContent = a.timeToTouchdownSec > 0
-      ? a.timeToTouchdownSec.toFixed(1) + ' sec'
-      : 'Level / Climbing';
-
-    document.getElementById('safePitchStatus').textContent =
-      `-3.0° to +10.0° (Now: ${a.pitchDeg.toFixed(1)}°)`;
-    document.getElementById('safeRollStatus').textContent =
-      `-8.0° to +8.0° (Now: ${a.rollDeg.toFixed(1)}°)`;
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // 3. Tilt Gesture Pad & Web Serial ESP32 Input
-  // ═══════════════════════════════════════════════════════════════════════
-  function sendTiltGesture(gestureHint) {
-    const normalized = normalizeGestureLabel(gestureHint);
-    setActiveGesture(normalized, normalized === 'NEUTRAL' ? 100.0 : 95.0, 'MPU6050_TILT_THRESHOLD');
-  }
-
-  function setActiveGesture(gesture, confidence, source) {
-    sim.activeGesture = gesture;
-    sim.gestureConfidence = confidence;
-    sim.gestureSource = source;
-    document.getElementById('tiltGestureLabel').textContent = gesture;
-    document.getElementById('tiltConfLabel').textContent = confidence.toFixed(1) + '%';
-    document.getElementById('tiltSourceLabel').textContent = source;
-    document.getElementById('hudGesture').textContent = gesture;
-
-    document.querySelectorAll('.gesture-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.innerText.includes(gesture.replace('FORWARD', 'FWD')));
-    });
-  }
-
-  function adjustThrottle(delta) {
-    sim.targetSpeed = Math.max(30, Math.min(180, sim.targetSpeed + delta));
-  }
-
-  function recoverAircraft() {
-    sim.roll = 0;
-    sim.pitch = 0;
-    setActiveGesture('NEUTRAL', 100.0, 'MPU6050_TILT_THRESHOLD');
-  }
-
-  function resetPosition() {
-    sim.x = 0; sim.y = 55; sim.z = 0;
-    sim.yaw = 0; sim.pitch = 0; sim.roll = 0;
-    setActiveGesture('NEUTRAL', 100.0, 'MPU6050_TILT_THRESHOLD');
-  }
-
-  async function connectESP32() {
-    if (!('serial' in navigator)) {
-      alert('Web Serial API requires Chrome or Edge over HTTPS on desktop.');
-      return;
-    }
-    try {
-      const port = await navigator.serial.requestPort();
-      await port.open({ baudRate: 115200 });
-      const espBadge = document.getElementById('espBadge');
-      espBadge.textContent = 'ESP32: CONNECTED';
-      espBadge.className = 'pill ok';
-
-      const decoder = new TextDecoderStream();
-      port.readable.pipeTo(decoder.writable);
-      const reader = decoder.readable.getReader();
-      let buffer = '';
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += value;
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (line === 'CMD:SPEED_UP') adjustThrottle(12);
-          else if (line === 'CMD:SPEED_DOWN') adjustThrottle(-12);
-          else if (line === 'CMD:RESET') resetPosition();
-          else if (line.startsWith('GESTURE:')) {
-            const parts = line.split(',');
-            const label = normalizeGestureLabel(parts[0].slice('GESTURE:'.length));
-            let conf = 95.0;
-            if (parts.length > 1 && parts[1].startsWith('CONF:')) {
-              const parsedConf = parseFloat(parts[1].slice('CONF:'.length));
-              if (!Number.isNaN(parsedConf)) conf = parsedConf;
-            }
-            setActiveGesture(label, conf, 'ESP32_TILT_SENSOR');
-          } else if (line.startsWith('IMU:')) {
-            const nums = line.slice('IMU:'.length).split(',').map(v => parseFloat(v.trim()));
-            if (nums.length >= 3 && !nums.slice(0, 3).some(Number.isNaN)) {
-              const pred = detectTiltFromImu(nums[0], nums[1], nums[2]);
-              setActiveGesture(pred.gesture, pred.confidence, pred.source);
-            }
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('ESP32 Serial disconnected:', err);
-      const espBadge = document.getElementById('espBadge');
-      espBadge.textContent = 'ESP32: DISCONNECTED';
-      espBadge.className = 'pill err';
-    }
-  }
-
-  window.addEventListener('keydown', e => {
-    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
-    sim.keys[e.code] = true;
-    if (e.code === 'Space') {
-      e.preventDefault();
-      recoverAircraft();
-    }
-  });
-  window.addEventListener('keyup', e => {
-    sim.keys[e.code] = false;
-  });
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // 4. 3D Perspective Renderer & Physics Loop
-  // ═══════════════════════════════════════════════════════════════════════
-  const canvas = document.getElementById('simCanvas');
-  const ctx = canvas.getContext('2d');
-
-  function resizeCanvas() {
-    const rect = canvas.parentElement.getBoundingClientRect();
-    canvas.width = rect.width;
-    canvas.height = rect.height;
-  }
-  window.addEventListener('resize', resizeCanvas);
-  resizeCanvas();
-
-  function projectPoint(wx, wy, wz, cam) {
-    const dx = wx - cam.x;
-    const dy = wy - cam.y;
-    const dz = wz - cam.z;
-
-    const cy = Math.cos(-cam.yaw);
-    const sy = Math.sin(-cam.yaw);
-    const rx = dx * cy - dz * sy;
-    const rz1 = dx * sy + dz * cy;
-
-    const cp = Math.cos(-cam.pitch);
-    const sp = Math.sin(-cam.pitch);
-    const ry1 = dy * cp - rz1 * sp;
-    const rz = dy * sp + rz1 * cp;
-
-    const cr = Math.cos(-cam.roll);
-    const sr = Math.sin(-cam.roll);
-    const fx = rx * cr - ry1 * sr;
-    const fy = rx * sr + ry1 * cr;
-
-    if (rz > -1.5) return null;
-    const fov = canvas.height * 0.85;
-    const scale = fov / (-rz);
-    return {
-      x: canvas.width * 0.5 + fx * scale,
-      y: canvas.height * 0.5 - fy * scale,
-      scale,
-      depth: -rz
-    };
-  }
-
-  function updatePhysics(dt) {
-    if (!sim.flying) return;
-
-    if (sim.touchdownCooldown > 0) sim.touchdownCooldown = Math.max(0, sim.touchdownCooldown - dt);
-
-    let pitchInput = 0;
-    let rollInput = 0;
-    if (sim.keys['KeyW']) pitchInput += 1;
-    if (sim.keys['KeyS']) pitchInput -= 1;
-    if (sim.keys['KeyA']) rollInput -= 1;
-    if (sim.keys['KeyD']) rollInput += 1;
-    if (sim.keys['ArrowUp']) sim.targetSpeed = Math.min(180, sim.targetSpeed + 65 * dt);
-    if (sim.keys['ArrowDown']) sim.targetSpeed = Math.max(30, sim.targetSpeed - 65 * dt);
-
-    if (pitchInput === 0 && rollInput === 0) {
-      if (sim.activeGesture === 'TILT_BACK') pitchInput = 0.85;
-      else if (sim.activeGesture === 'TILT_FORWARD') pitchInput = -0.85;
-      else if (sim.activeGesture === 'TILT_LEFT') rollInput = -0.9;
-      else if (sim.activeGesture === 'TILT_RIGHT') rollInput = 0.9;
-    }
-
-    const targetPitch = pitchInput * 0.45;
-    const targetRoll = rollInput * 0.60;
-    sim.pitch += (targetPitch - sim.pitch) * Math.min(1, dt * 3.5);
-    sim.roll += (targetRoll - sim.roll) * Math.min(1, dt * 4.0);
-    sim.yaw -= Math.sin(sim.roll) * dt * 1.15;
-    sim.speed += (sim.targetSpeed - sim.speed) * Math.min(1, dt * 2.5);
-    sim.propAngle += dt * sim.speed * 0.45;
-
-    const vx = -Math.sin(sim.yaw) * Math.cos(sim.pitch) * sim.speed;
-    const vy = Math.sin(sim.pitch) * sim.speed;
-    const vz = -Math.cos(sim.yaw) * Math.cos(sim.pitch) * sim.speed;
-
-    sim.x += vx * dt;
-    sim.y += vy * dt;
-    sim.z += vz * dt;
-    sim.distance += Math.hypot(vx, vy, vz) * dt;
-
-    for (const ring of rings) {
-      if (!ring.cleared) {
-        const d = Math.hypot(sim.x - ring.x, sim.y - ring.y, sim.z - ring.z);
-        if (d < ring.radius + 10) {
-          ring.cleared = true;
-          sim.levelsCompleted++;
-          syncTelemetry();
-        }
-      }
-    }
-
-    const groundY = terrainHeight(sim.x, sim.z);
-    const agl = Math.max(0, sim.y - groundY);
-    const pitchDeg = sim.pitch * 180 / Math.PI;
-    const rollDeg = sim.roll * 180 / Math.PI;
-
-    const liveEval = evaluateLandingLocal(agl, sim.speed, pitchDeg, rollDeg);
-    const hudLandingStatus = document.getElementById('hudLandingStatus');
-    hudLandingStatus.textContent = liveEval.status;
-    hudLandingStatus.style.color = liveEval.status === 'UNSAFE' ? '#ef4444' : liveEval.status === 'CAUTION' ? '#f59e0b' : '#22c55e';
-    document.getElementById('hudLandingOutcome').textContent = liveEval.msg;
-
-    const alertBanner = document.getElementById('unsafeAlertBanner');
-    if (liveEval.alertActive) {
-      alertBanner.textContent = '⚠ UNSAFE LANDING CONDITION: ' + liveEval.msg;
-      alertBanner.style.display = 'block';
-    } else {
-      alertBanner.style.display = 'none';
-    }
-
-    if (sim.y <= groundY + 3.0) {
-      const safeTouchdown =
-        groundY <= 2.5 &&
-        pitchDeg >= SAFE_PITCH_MIN &&
-        pitchDeg <= SAFE_PITCH_MAX &&
-        Math.abs(rollDeg) <= SAFE_ROLL_MAX &&
-        sim.speed <= SAFE_SPEED_MAX &&
-        liveEval.sinkRate <= 6.5;
-
-      if (safeTouchdown) {
-        recordSafeLanding(pitchDeg, rollDeg);
-      } else {
-        triggerCrash(
-          `Unsafe Touchdown (Pitch=${pitchDeg.toFixed(1)}°, Roll=${rollDeg.toFixed(1)}°, Speed=${sim.speed.toFixed(0)} m/s, Ground=${groundY.toFixed(1)}m)`
-        );
-      }
-    }
-
-    document.getElementById('hudAlt').textContent = agl.toFixed(1) + ' m';
-    document.getElementById('hudSpeed').textContent = sim.speed.toFixed(1) + ' m/s';
-    document.getElementById('hudSink').textContent = liveEval.sinkRate.toFixed(1) + ' m/s';
-    const heading = (((-sim.yaw * 180 / Math.PI) % 360) + 360) % 360;
-    document.getElementById('hudHeading').textContent = heading.toFixed(0).padStart(3, '0') + '°';
-    document.getElementById('hudAttitude').textContent =
-      pitchDeg.toFixed(1) + '° / ' + rollDeg.toFixed(1) + '°';
-    document.getElementById('hudLevels').textContent = sim.levelsCompleted;
-    document.getElementById('hudDist').textContent = sim.distance.toFixed(1) + ' m';
-
-    const nextRing = rings.find(r => !r.cleared);
-    document.getElementById('hudNextRing').textContent = nextRing
-      ? Math.hypot(sim.x - nextRing.x, sim.y - nextRing.y, sim.z - nextRing.z).toFixed(0) + ' m'
-      : 'ALL CLEARED';
-  }
-
-  function renderScene() {
-    const w = canvas.width;
-    const h = canvas.height;
-
-    const cam = {
-      x: sim.x + Math.sin(sim.yaw) * 28,
-      y: sim.y + 8 - Math.sin(sim.pitch) * 6,
-      z: sim.z + Math.cos(sim.yaw) * 28,
-      yaw: sim.yaw,
-      pitch: sim.pitch * 0.55 - 0.08,
-      roll: sim.roll * 0.35
-    };
-
-    ctx.save();
-    ctx.translate(w / 2, h / 2);
-    ctx.rotate(-cam.roll);
-    const horizonOffset = Math.tan(cam.pitch) * h * 0.65;
-    const skyGrad = ctx.createLinearGradient(0, -h, 0, horizonOffset);
-    skyGrad.addColorStop(0, '#041438');
-    skyGrad.addColorStop(1, '#6ec6f5');
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(-w, -h * 1.5, w * 2, h * 1.5 + horizonOffset);
-
-    const groundGrad = ctx.createLinearGradient(0, horizonOffset, 0, h);
-    groundGrad.addColorStop(0, '#1e3a2f');
-    groundGrad.addColorStop(1, '#0b1812');
-    ctx.fillStyle = groundGrad;
-    ctx.fillRect(-w, horizonOffset, w * 2, h * 1.5);
-    ctx.restore();
-
-    const gridSpacing = 45;
-    const baseX = Math.floor(sim.x / gridSpacing) * gridSpacing;
-    const baseZ = Math.floor(sim.z / gridSpacing) * gridSpacing;
-
-    ctx.lineWidth = 1;
-    for (let gz = baseZ + 180; gz >= baseZ - 950; gz -= gridSpacing) {
-      let prev = null;
-      for (let gx = baseX - 450; gx <= baseX + 450; gx += gridSpacing) {
-        const gy = terrainHeight(gx, gz);
-        const pt = projectPoint(gx, gy, gz, cam);
-        if (pt && prev) {
-          const alpha = Math.max(0.08, Math.min(0.65, 1 - pt.depth / 1000));
-          ctx.strokeStyle = gy > 42
-            ? `rgba(226,232,240,${alpha})`
-            : gy > 12
-              ? `rgba(132,204,22,${alpha})`
-              : `rgba(34,197,94,${alpha})`;
-          ctx.beginPath();
-          ctx.moveTo(prev.x, prev.y);
-          ctx.lineTo(pt.x, pt.y);
-          ctx.stroke();
-        }
-        prev = pt;
-      }
-    }
-
-    const rLeft1 = projectPoint(-14, 0.2, 110, cam);
-    const rRight1 = projectPoint(14, 0.2, 110, cam);
-    const rRight2 = projectPoint(14, 0.2, -230, cam);
-    const rLeft2 = projectPoint(-14, 0.2, -230, cam);
-    if (rLeft1 && rRight1 && rRight2 && rLeft2) {
-      ctx.fillStyle = 'rgba(38, 43, 52, 0.90)';
-      ctx.beginPath();
-      ctx.moveTo(rLeft1.x, rLeft1.y);
-      ctx.lineTo(rRight1.x, rRight1.y);
-      ctx.lineTo(rRight2.x, rRight2.y);
-      ctx.lineTo(rLeft2.x, rLeft2.y);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    const visibleRings = rings
-      .filter(r => !r.cleared)
-      .map(r => ({ ring: r, p: projectPoint(r.x, r.y, r.z, cam) }))
-      .filter(item => item.p !== null && item.p.depth < 1400)
-      .sort((a, b) => b.p.depth - a.p.depth);
-
-    for (const { ring, p } of visibleRings) {
-      const rPx = Math.max(6, ring.radius * p.scale);
-      ctx.strokeStyle = '#00c8ff';
-      ctx.lineWidth = Math.max(2, Math.min(6, rPx * 0.1));
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, rPx, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(0, 200, 255, 0.12)';
-      ctx.fill();
-      ctx.fillStyle = '#e0f2fe';
-      ctx.font = 'bold 11px Consolas, monospace';
-      ctx.fillText('LVL ' + ring.id, p.x - 16, p.y - rPx - 6);
-    }
-
-    const acProj = projectPoint(sim.x, sim.y, sim.z, cam);
-    if (acProj) {
-      ctx.save();
-      ctx.translate(acProj.x, acProj.y);
-      ctx.rotate(sim.roll - cam.roll);
-
-      ctx.fillStyle = '#e2e8f0';
-      ctx.strokeStyle = '#0284c7';
-      ctx.lineWidth = 2;
-
-      ctx.beginPath();
-      ctx.moveTo(-78, 4);
-      ctx.lineTo(78, 4);
-      ctx.lineTo(62, -6);
-      ctx.lineTo(-62, -6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(-82, -2, 8, 7);
-      ctx.fillRect(74, -2, 8, 7);
-
-      ctx.fillStyle = '#0284c7';
-      ctx.beginPath();
-      ctx.moveTo(-4, -2);
-      ctx.lineTo(4, -2);
-      ctx.lineTo(0, -24);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = '#f8fafc';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 11, 14, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = 'rgba(0, 200, 255, 0.8)';
-      ctx.lineWidth = 2;
-      const px = Math.cos(sim.propAngle) * 18;
-      const py = Math.sin(sim.propAngle) * 18;
-      ctx.beginPath();
-      ctx.moveTo(-px, -py);
-      ctx.lineTo(px, py);
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  let lastFrameTime = performance.now();
-  function gameLoop(now) {
-    const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
-    lastFrameTime = now;
-    updatePhysics(dt);
-    renderScene();
-    requestAnimationFrame(gameLoop);
-  }
-
-  setInterval(() => {
-    if (sim.flying) syncTelemetry();
-  }, 600);
-
-  loadAllRecords();
-  requestAnimationFrame(gameLoop);
+  applyGestureSample('NEUTRAL');
+  renderHistoryTable();
+  updateDashboardUI();
 </script>
 </body>
 </html>
